@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFile} from 'node:fs/promises';
+import {makeQa} from './probe-driver.mjs';
+const guard=await readFile(new URL('./guard.sql',import.meta.url),'utf8');
+function setup(complete){
+ const db=new DatabaseSync(':memory:');
+ db.exec(guard+ "CREATE TABLE cgm_inbox(n INTEGER,off INTEGER); INSERT INTO cgm_inbox VALUES(20000,200);");
+ const d={prepare:s=>({bind:(...a)=>({first:async()=>db.prepare(s).get(...a),run:async()=>db.prepare(s).run(...a)}),first:async()=>db.prepare(s).get()})};
+ const count={scheduled:0,posts:0};
+ const candidate={scheduled:async()=>{count.scheduled++;},fetch:async()=>{count.posts++;return Response.json(count.posts===1&&complete?{received:20000,deferred:20000,d1RowsWritten:2}:count.posts===2&&complete?{received:20000,receiptHits:20000,d1RowsWritten:0}:{bad:true});}};
+ const w=makeQa(candidate,{forward:'[]',reverse:'[]'},'test'), c=i=>({scheduledTime:300000*i,cron:'*/5 * * * *'}), off={CGM_DB:d}, on={...off,QA_ARMED:'CGM_SYNTHETIC_20261218'};
+ return {db,count,w,c,off,on};
+}
+let x=setup(true);
+assert.equal((await x.w.fetch()).status,404);
+await x.w.scheduled(x.c(1),x.off);
+assert.equal(x.count.scheduled,0);
+await x.w.scheduled({...x.c(1),cron:'* * * * *'},x.on);
+assert.equal(x.count.scheduled,0);
+await Promise.all([x.w.scheduled(x.c(1),x.on),x.w.scheduled(x.c(1),x.on)]);
+assert.equal(x.count.scheduled,1);
+for(let i=2;i<10;i++)await x.w.scheduled(x.c(i),x.on);
+assert.deepEqual(x.count,{scheduled:2,posts:2});
+assert.equal(x.db.prepare('SELECT state FROM cgm_synthetic_probe_guard').get().state,'done');
+x=setup(false);
+await x.w.scheduled(x.c(1),x.on);
+await assert.rejects(()=>x.w.scheduled(x.c(2),x.on),/qa_probe_failed/);
+await x.w.scheduled(x.c(3),x.on);
+assert.equal(x.count.posts,1);
+assert.equal(x.db.prepare('SELECT state FROM cgm_synthetic_probe_guard').get().state,'failed');
+x=setup(true);
+x.db.exec("UPDATE cgm_synthetic_probe_guard SET state='running',slot=10");
+await x.w.scheduled(x.c(11),x.on);
+assert.deepEqual(x.count,{scheduled:0,posts:0});
+console.log('PASS: unarmed, wrong cron, duplicate slot, complete, fault and interrupted claim.');
