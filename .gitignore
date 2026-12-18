@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+route-less-qa/generated-fixture.mjs
+.cache/
+.env*
+*.log
+
+wrangler.qa.local.json
