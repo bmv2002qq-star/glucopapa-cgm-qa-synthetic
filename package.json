@@ -1,0 +1,13 @@
+{
+  "name": "glucopapa-cgm-qa-synthetic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node route-less-qa/build-fixture.mjs",
+    "deploy:qa": "node route-less-qa/build-fixture.mjs && node route-less-qa/prepare-deploy.mjs && wrangler deploy --config wrangler.qa.local.json"
+  },
+  "devDependencies": {
+    "wrangler": "4.119.0",
+    "miniflare": "4.20260730.0"
+  }
+}
